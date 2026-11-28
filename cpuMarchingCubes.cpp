@@ -44,13 +44,13 @@ int main(int argc, char* argv[])
 	std::cout << "Volume bits per channel: " << desc.bitsPerChannel << std::endl;
 
 	std::cout << "Marching Cubes starting...\n";
-	std::vector<mc_core::Triangle> triangles = mc_core::extractIsosurfaceAsTriangleSoup(volume, iso_value);
-	std::cout << "Marching Cubes finished with " << triangles.size() << " triangles\n";
+	mc_core::Mesh mesh = mc_core::extractIsosurfaceTriangleSoup(volume, iso_value);
+	std::cout << "Marching Cubes finished with " << mesh.vertexIndices.size() / 3 << " triangles\n";
 
 
 	std::filesystem::path writePath = volume_path.string() + "iso" + std::to_string(iso_value) + ".obj";
 	std::cout << "Writing triangles to path: " << writePath << "\n";
-	mc_core::writeObj(writePath, triangles);
+	mc_core::writeObj(writePath, mesh);
 	std::cout << "Finished writing triangles\n";
 
 

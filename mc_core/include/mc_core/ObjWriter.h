@@ -8,7 +8,7 @@
 namespace mc_core 
 {
 
-	void writeObj(std::filesystem::path writePath, const std::vector<Triangle>& triangles);
+	void writeObj(std::filesystem::path writePath, const Mesh& mesh);
 
 }
 
