@@ -9,6 +9,8 @@ import vulkan_hpp;
 #include <cstdlib>
 #include <iostream>
 #include <stdexcept>
+#include <vector>
+#include <ranges>
 
 constexpr uint32_t WIDTH  = 800;
 constexpr uint32_t HEIGHT = 600;
@@ -42,6 +44,8 @@ class HelloTriangleApplication
 	vk::raii::Context context;
 	vk::raii::Instance instance = nullptr;
 
+	vk::raii::DebugUtilsMessengerEXT debugMessenger = nullptr;
+
 	void initWindow()
 	{
 		glfwInit();
@@ -54,7 +58,9 @@ class HelloTriangleApplication
 
 	void initVulkan()
 	{
+		// instance 
 		createInstance();
+		setupDebugMessenger();
 	}
 
 	void mainLoop()
@@ -73,34 +79,31 @@ class HelloTriangleApplication
 		.engineVersion = VK_MAKE_VERSION(1,0,0),
 		.apiVersion = vk::ApiVersion14 };
 
-
-		//get required instance extensions from GLFW
-		uint32_t glfwExtensionCount = 0;
-		auto glfwExtensions = glfwGetRequiredInstanceExtensions(&glfwExtensionCount);
-
-		// check support of glfw extensions
+		// check support of extensions
 		auto extensionProperties = context.enumerateInstanceExtensionProperties();
 
 		std::cout << "available extensions:\n";
 		for (const auto& extension : extensionProperties) {
 			std::cout << '\t' << extension.extensionName << '\n';
 		}
-
-		for (uint32_t i = 0; i < glfwExtensionCount; i++)
+		
+		auto requiredExtensions = getRequiredInstanceExtensions();
+		auto unsupportedPropertyIt =
+			std::ranges::find_if(requiredExtensions,
+				[&extensionProperties](auto const& requiredExtension) {
+					return std::ranges::none_of(extensionProperties,
+						[requiredExtension](auto const& extensionProperty) { return strcmp(extensionProperty.extensionName, requiredExtension) == 0; });
+				});
+		if (unsupportedPropertyIt != requiredExtensions.end())
 		{
-			if (std::ranges::none_of(extensionProperties,
-				[glfwExtension = glfwExtensions[i]](auto const& extensionProperty)
-				{ return strcmp(extensionProperty.extensionName, glfwExtension) == 0; }))
-			{
-				throw std::runtime_error("Required GLFW extension not supported: " + std::string(glfwExtensions[i]));
-			}
+			throw std::runtime_error("Required extension not supported: " + std::string(*unsupportedPropertyIt));
 		}
 
 
 		// get validation layers
 		std::vector <char const*> requiredLayers;
 		if (enableValidationLayers) {
-			requiredLayers.assign(validationLayers.begin(), validationLayers.end());
+			requiredLayers.assign(validationLayers.begin(), validationLayers.end()); // works for different containers
 		}
 		// check support
 		auto layerProperties = context.enumerateInstanceLayerProperties();
@@ -118,11 +121,35 @@ class HelloTriangleApplication
 		// tells VK driver which extensions and validation layers we want to use
 		vk::InstanceCreateInfo createInfo{
 			.pApplicationInfo = &appInfo,
-			.enabledExtensionCount = glfwExtensionCount,
-			.ppEnabledExtensionNames = glfwExtensions
+			.enabledLayerCount = static_cast<uint32_t>(requiredLayers.size()),
+			.ppEnabledLayerNames = requiredLayers.data(),
+			.enabledExtensionCount = static_cast<uint32_t>(requiredExtensions.size()),
+			.ppEnabledExtensionNames = requiredExtensions.data()
 		};
 
 		instance = vk::raii::Instance(context, createInfo);
+
+	}
+
+	void setupDebugMessenger() {
+
+		if (!enableValidationLayers) return;
+
+		vk::DebugUtilsMessageSeverityFlagsEXT severityFlags(
+			vk::DebugUtilsMessageSeverityFlagBitsEXT::eWarning |
+			vk::DebugUtilsMessageSeverityFlagBitsEXT::eError
+		);
+
+		vk::DebugUtilsMessageTypeFlagsEXT messageTypeFlags(
+			vk::DebugUtilsMessageTypeFlagBitsEXT::eGeneral | vk::DebugUtilsMessageTypeFlagBitsEXT::eValidation | vk::DebugUtilsMessageTypeFlagBitsEXT::ePerformance
+		);
+		
+		vk::DebugUtilsMessengerCreateInfoEXT debugUtilsMessengerCreateInfoEXT{ 
+			.messageSeverity = severityFlags, 
+			.messageType = messageTypeFlags,
+			.pfnUserCallback = &debugCallback };
+		debugMessenger = instance.createDebugUtilsMessengerEXT(debugUtilsMessengerCreateInfoEXT);
+
 	}
 
 	void cleanup()
@@ -130,6 +157,34 @@ class HelloTriangleApplication
 		glfwDestroyWindow(window);
 
 		glfwTerminate();
+	}
+
+	static VKAPI_ATTR vk::Bool32 VKAPI_CALL debugCallback(vk::DebugUtilsMessageSeverityFlagBitsEXT severity,
+		vk::DebugUtilsMessageTypeFlagsEXT type,
+		const vk::DebugUtilsMessengerCallbackDataEXT* pCallbackData,
+		void* pUserData)
+	{
+		if (severity >= vk::DebugUtilsMessageSeverityFlagBitsEXT::eWarning) {
+			std::cerr << "validation later: type " << to_string(type) << " msg: " << pCallbackData->pMessage << std::endl;
+		}
+		return vk::False;
+	}
+
+	std::vector<const char*> getRequiredInstanceExtensions()
+	{
+		//get required instance extensions from GLFW
+		uint32_t glfwExtensionCount = 0;
+		auto glfwExtensions = glfwGetRequiredInstanceExtensions(&glfwExtensionCount);
+		
+		
+		std::vector extensions(glfwExtensions, glfwExtensions + glfwExtensionCount);
+		
+		if (enableValidationLayers)
+		{
+			extensions.push_back(vk::EXTDebugUtilsExtensionName);
+		}
+		
+		return extensions;
 	}
 };
 
