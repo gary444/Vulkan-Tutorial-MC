@@ -4,7 +4,13 @@
 #else
 import vulkan_hpp;
 #endif
+
+
+#define VK_USE_PLATFORM_WIN32_KHR
+#define GLFW_INCLUDE_VULKAN
 #include <GLFW/glfw3.h>
+#define GLFW_EXPOSE_NATIVE_WIN32
+#include <GLFW/glfw3native.h>
 
 #include <cstdlib>
 #include <iostream>
@@ -49,6 +55,7 @@ class HelloTriangleApplication
 	vk::raii::PhysicalDevice physicalDevice = nullptr;
 	vk::raii::Device device = nullptr;
 	vk::raii::Queue graphicsQueue = nullptr;
+	vk::raii::SurfaceKHR surface = nullptr;
 
 	vk::raii::DebugUtilsMessengerEXT debugMessenger = nullptr;
 
@@ -67,6 +74,7 @@ class HelloTriangleApplication
 		// instance 
 		createInstance();
 		setupDebugMessenger();
+		createSurface();
 		pickPhysicalDevice();
 		createLogicalDevice();
 	}
@@ -139,6 +147,15 @@ class HelloTriangleApplication
 
 	}
 
+	void createSurface() {
+		VkSurfaceKHR _surface;
+		if (glfwCreateWindowSurface(*instance, window, nullptr, &_surface) != 0) {
+			throw std::runtime_error("failed to create window surface");
+		}
+		surface = vk::raii::SurfaceKHR(instance, _surface);
+	}
+
+
 
 	bool isDeviceSuitable(vk::raii::PhysicalDevice const& physicalDevice)
 	{
@@ -169,6 +186,7 @@ class HelloTriangleApplication
 		return supportsVulkan1_3 && supportsGraphics && supportsAllRequiredExtensions && supportsRequiredFeatures;
 	}
 
+
 	void pickPhysicalDevice() {
 
 		auto physicalDevices = instance.enumeratePhysicalDevices();
@@ -187,11 +205,28 @@ class HelloTriangleApplication
 
 
 		std::vector<vk::QueueFamilyProperties> queueFamilyProperties = physicalDevice.getQueueFamilyProperties();
-		auto graphicsQueueFamilyProperty = std::ranges::find_if(queueFamilyProperties, [](auto const& qfp) { return (qfp.queueFlags & vk::QueueFlagBits::eGraphics) != static_cast<vk::QueueFlags>(0); });
-		auto graphicsIndex = static_cast<uint32_t>(std::distance(queueFamilyProperties.begin(), graphicsQueueFamilyProperty));
 
-		float queuePriority = 0.5f;
-		vk::DeviceQueueCreateInfo deviceQueueCreateInfo{ .queueFamilyIndex = graphicsIndex, .queueCount = 1, .pQueuePriorities = &queuePriority };
+		// get the first index into queueFamilyProperties which supports both graphics and present
+		uint32_t queueIndex = ~0;
+		for (uint32_t qfpIndex = 0; qfpIndex < queueFamilyProperties.size(); qfpIndex++)
+		{
+			if ((queueFamilyProperties[qfpIndex].queueFlags & vk::QueueFlagBits::eGraphics) &&
+				physicalDevice.getSurfaceSupportKHR(qfpIndex, *surface))
+			{
+				// found a queue family that supports both graphics and present
+				queueIndex = qfpIndex;
+				break;
+			}
+		}
+		if (queueIndex == ~0)
+		{
+			throw std::runtime_error("Could not find a queue for graphics and present -> terminating");
+		}
+
+
+		//auto graphicsQueueFamilyProperty = std::ranges::find_if(queueFamilyProperties, [](auto const& qfp) { return (qfp.queueFlags & vk::QueueFlagBits::eGraphics) != static_cast<vk::QueueFlags>(0); });
+		//auto graphicsIndex = static_cast<uint32_t>(std::distance(queueFamilyProperties.begin(), graphicsQueueFamilyProperty));
+
 
 
 		// Create a chain of feature structures
@@ -205,6 +240,10 @@ class HelloTriangleApplication
 				{ .dynamicRendering = true },            // Enable dynamic rendering from Vulkan 1.3
 				{ .extendedDynamicState = true }         // Enable extended dynamic state from the extension
 		};
+
+		float queuePriority = 0.5f;
+		vk::DeviceQueueCreateInfo deviceQueueCreateInfo{ .queueFamilyIndex = queueIndex, .queueCount = 1, .pQueuePriorities = &queuePriority };
+
 		
 		vk::DeviceCreateInfo deviceCreateInfo{
 			.pNext = &featureChain.get<vk::PhysicalDeviceFeatures2>(), // pointer to the first element in the chain
@@ -216,7 +255,7 @@ class HelloTriangleApplication
 
 		device = vk::raii::Device(physicalDevice, deviceCreateInfo);
 
-		graphicsQueue = vk::raii::Queue(device, graphicsIndex, 0);
+		graphicsQueue = vk::raii::Queue(device, queueIndex, 0);
 	}
 
 
